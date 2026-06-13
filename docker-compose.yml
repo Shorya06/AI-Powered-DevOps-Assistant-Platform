@@ -1,0 +1,130 @@
+version: '3.8'
+
+services:
+  # AI Inference Service
+  ai-inference-service:
+    build: ./services/ai-inference-service
+    ports:
+      - "8081:8081"
+    env_file:
+      - .env
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - KUBERNETES_MASTER_URL=${KUBERNETES_MASTER_URL:-}
+      - KUBERNETES_OAUTH_TOKEN=${KUBERNETES_OAUTH_TOKEN:-}
+    depends_on:
+      - postgres
+    networks:
+      - aiops-network
+
+  # Monitoring Service
+  monitoring-service:
+    build: ./services/monitoring-service
+    ports:
+      - "8082:8082"
+    env_file:
+      - .env
+    environment:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=aiops_monitoring
+      - POSTGRES_USER=aiops
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    depends_on:
+      - postgres
+    networks:
+      - aiops-network
+
+  # Deployment Service
+  deployment-service:
+    build: ./services/deployment-service
+    ports:
+      - "8083:8083"
+    env_file:
+      - .env
+    environment:
+      - KUBERNETES_MASTER_URL=${KUBERNETES_MASTER_URL:-}
+      - KUBERNETES_OAUTH_TOKEN=${KUBERNETES_OAUTH_TOKEN:-}
+    networks:
+      - aiops-network
+
+  # CI/CD Service
+  cicd-service:
+    build: ./services/cicd-service
+    ports:
+      - "8084:8084"
+    env_file:
+      - .env
+    environment:
+      - GITHUB_API_TOKEN=${GITHUB_API_TOKEN:-}
+      - GITLAB_API_TOKEN=${GITLAB_API_TOKEN:-}
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+    networks:
+      - aiops-network
+
+  # API Gateway
+  api-gateway:
+    build: ./services/api-gateway
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    networks:
+      - aiops-network
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15
+    ports:
+      - "5432:5432"
+    env_file:
+      - .env
+    environment:
+      - POSTGRES_DB=aiops_monitoring
+      - POSTGRES_USER=aiops
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - aiops-network
+
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:v2.45.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - aiops-network
+    depends_on:
+      - ai-inference-service
+      - monitoring-service
+      - deployment-service
+      - cicd-service
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:10.1.1
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana:/var/lib/grafana/dashboards:ro
+    networks:
+      - aiops-network
+    depends_on:
+      - prometheus
+
+networks:
+  aiops-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  grafana_data:
